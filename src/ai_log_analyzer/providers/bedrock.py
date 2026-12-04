@@ -10,6 +10,7 @@ from ai_log_analyzer.finops.exceptions import (
     PaidRequestsDisabledError,
     QueryLimitExceededError,
 )
+from ai_log_analyzer.finops.token_estimator import TokenEstimator
 from ai_log_analyzer.providers.ai_base import (
     AIProvider,
     AIResponse,
@@ -76,17 +77,12 @@ class BedrockAIProvider(AIProvider):
             }
         ]
 
-        token_count = self.client.count_tokens(
-            modelId=model_id,
-            input={
-                "converse": {
-                    "system": system,
-                    "messages": messages,
-                }
-            },
+        estimate = TokenEstimator().estimate(
+            system=prompt.system,
+            user=prompt.user,
         )
 
-        input_tokens = token_count["inputTokens"]
+        input_tokens = estimate.input_tokens
 
         if not 0 < input_tokens <= (self.settings.bedrock.max_input_tokens):
             raise QueryLimitExceededError("Input token limit exceeded.")
