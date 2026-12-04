@@ -99,3 +99,75 @@ def test_hybrid_end_to_end(tmp_path, monkeypatch):
     assert tracker.get_daily_count() == 1
     assert tracker.get_monthly_cost() > 0
     assert "incident_detected" in result.output
+
+
+def test_hybrid_access_denied(tmp_path, monkeypatch):
+    from botocore.exceptions import ClientError
+
+    settings = Settings(
+        execution_mode="hybrid",
+        aws={
+            "profile": "aiops-dev",
+            "region": "eu-west-1",
+        },
+        bedrock={"enabled": True},
+        finops={"allow_paid_requests": True},
+    )
+
+    config = tmp_path / "settings.json"
+    config.write_text(settings.model_dump_json())
+
+    source = write_logs(
+        LogGenerator().generate(),
+        tmp_path / "application.jsonl",
+    )
+
+    tracker = UsageTracker(tmp_path / "usage.db")
+
+    monkeypatch.setattr(cli, "UsageTracker", lambda: tracker)
+
+    client = Mock()
+
+    client.converse.side_effect = ClientError(
+        {
+            "Error": {
+                "Code": "AccessDeniedException",
+                "Message": ("Your account is currently being verified."),
+            }
+        },
+        "Converse",
+    )
+
+    monkeypatch.setattr(
+        cli,
+        "create_bedrock_client",
+        Mock(return_value=client),
+    )
+
+    result = CliRunner().invoke(
+        cli.app,
+        [
+            "analyze",
+            "--source",
+            str(source),
+            "--question",
+            "What caused the service outage?",
+            "--mode",
+            "hybrid",
+            "--config",
+            str(config),
+            "--level",
+            "ERROR",
+        ],
+    )
+
+    assert result.exit_code == 1
+    assert "BEDROCK REQUEST FAILED" in result.output
+    assert "AWS account verification pending" in result.output
+    assert "Reservation ID:" in result.output
+    assert "Traceback" not in result.output
+
+    assert tracker.get_daily_count() == 1
+    assert tracker.get_monthly_cost() > 0
+
+    client.converse.assert_called_once()

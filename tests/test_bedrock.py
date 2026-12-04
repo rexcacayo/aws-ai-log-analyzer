@@ -104,22 +104,52 @@ def test_successful_inference(provider, prompt):
 
 
 def test_budget_reserved(provider, prompt, tracker):
-    provider.analyze(prompt)
+    import sqlite3
+    from contextlib import closing
+
+    result = provider.analyze(prompt)
 
     assert tracker.get_daily_count() == 1
+
     estimate = TokenEstimator().estimate(
         prompt.system,
         prompt.user,
     )
 
-    expected = (
+    reserved = (
         Decimal(estimate.input_tokens) * Decimal("0.10")
         + Decimal(2000) * Decimal("0.40")
     ) / Decimal(1000000)
 
-    assert tracker.get_monthly_cost() == expected.quantize(
-        Decimal("0.000001"),
-        rounding=ROUND_CEILING,
+    actual = (
+        Decimal(result.input_tokens) * Decimal("0.10")
+        + Decimal(result.output_tokens) * Decimal("0.40")
+    ) / Decimal(1000000)
+
+    reserved_micro = int((reserved * 1000000).to_integral_value(rounding=ROUND_CEILING))
+
+    actual_micro = int((actual * 1000000).to_integral_value(rounding=ROUND_CEILING))
+
+    assert tracker.get_monthly_cost() == (Decimal(actual_micro) / Decimal(1000000))
+
+    with closing(sqlite3.connect(tracker.db_path)) as conn:
+        row = conn.execute(
+            """
+            SELECT status,
+                   reserved_micro_usd,
+                   cost_micro_usd,
+                   input_tokens,
+                   output_tokens
+            FROM usage
+            """
+        ).fetchone()
+
+    assert row == (
+        "COMPLETED",
+        reserved_micro,
+        actual_micro,
+        result.input_tokens,
+        result.output_tokens,
     )
 
 
@@ -220,3 +250,91 @@ def test_no_remote_token_count(provider, prompt, client):
 
     client.count_tokens.assert_not_called()
     client.converse.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "code,message,expected_status",
+    [
+        (
+            "AccessDeniedException",
+            "Your account is currently being verified.",
+            "REJECTED",
+        ),
+        (
+            "ValidationException",
+            "Invalid request.",
+            "REJECTED",
+        ),
+        (
+            "ThrottlingException",
+            "Request throttled.",
+            "REJECTED",
+        ),
+        (
+            "ServiceUnavailableException",
+            "Service unavailable.",
+            "UNKNOWN",
+        ),
+        (
+            "ModelTimeoutException",
+            "Model timeout.",
+            "UNKNOWN",
+        ),
+    ],
+)
+def test_request_failure_lifecycle(
+    provider,
+    prompt,
+    client,
+    tracker,
+    code,
+    message,
+    expected_status,
+):
+    import sqlite3
+    from contextlib import closing
+
+    from botocore.exceptions import ClientError
+
+    from ai_log_analyzer.providers.exceptions import (
+        BedrockRequestError,
+    )
+
+    client.converse.side_effect = ClientError(
+        {
+            "Error": {
+                "Code": code,
+                "Message": message,
+            }
+        },
+        "Converse",
+    )
+
+    with pytest.raises(BedrockRequestError) as error:
+        provider.analyze(prompt)
+
+    assert error.value.code == code
+    assert tracker.get_daily_count() == 1
+
+    client.converse.assert_called_once()
+
+    with closing(sqlite3.connect(tracker.db_path)) as conn:
+        row = conn.execute(
+            """
+            SELECT status,
+                   error_code,
+                   reserved_micro_usd,
+                   cost_micro_usd
+            FROM usage
+            WHERE id = ?
+            """,
+            (error.value.reservation_id,),
+        ).fetchone()
+
+    assert row[0] == expected_status
+    assert row[1] == code
+    assert row[2] == row[3]
+    assert row[3] > 0
+
+    if "currently being verified" in message:
+        assert str(error.value) == ("AWS account verification pending.")
