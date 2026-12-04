@@ -40,13 +40,13 @@ def test_cloudwatch_pricing():
 def test_bedrock_pricing():
     engine = PricingEngine()
 
-    assert engine.estimate_bedrock(10000, 2000) == Decimal("0.001242")
+    assert engine.estimate_bedrock(10000, 2000) == Decimal("0.001800")
 
 
 def test_total_analysis_cost():
     engine = PricingEngine()
 
-    assert engine.estimate_analysis(Decimal("0.5"), 10000, 2000) == Decimal("0.004092")
+    assert engine.estimate_analysis(Decimal("0.5"), 10000, 2000) == Decimal("0.004650")
 
 
 def test_negative_token_count():
@@ -127,7 +127,7 @@ def test_authorized_analysis(aws_settings, tracker):
 
     assert reservation
     assert tracker.get_daily_count() == 1
-    assert tracker.get_monthly_cost() == Decimal("0.004092")
+    assert tracker.get_monthly_cost() == Decimal("0.004650")
 
 
 def test_usage_persistence(tmp_path):
@@ -172,4 +172,4 @@ def test_hybrid_mode_authorizes_bedrock(tracker):
 
     guard.authorize_analysis(Decimal(0), 10000, 2000, 0)
 
-    assert tracker.get_monthly_cost() == Decimal("0.001242")
+    assert tracker.get_monthly_cost() == Decimal("0.001800")

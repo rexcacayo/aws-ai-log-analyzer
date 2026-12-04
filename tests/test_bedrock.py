@@ -1,6 +1,6 @@
 """Amazon Bedrock provider tests without AWS access."""
 
-from decimal import Decimal
+from decimal import ROUND_CEILING, Decimal
 from unittest.mock import Mock
 
 import pytest
@@ -14,6 +14,7 @@ from ai_log_analyzer.finops.exceptions import (
     QueryLimitExceededError,
 )
 from ai_log_analyzer.finops.pricing import Pricing, PricingEngine
+from ai_log_analyzer.finops.token_estimator import TokenEstimator
 from ai_log_analyzer.finops.usage_tracker import UsageTracker
 from ai_log_analyzer.providers.bedrock import (
     BedrockAIProvider,
@@ -106,15 +107,32 @@ def test_budget_reserved(provider, prompt, tracker):
     provider.analyze(prompt)
 
     assert tracker.get_daily_count() == 1
-    assert tracker.get_monthly_cost() == Decimal("0.00125")
+    estimate = TokenEstimator().estimate(
+        prompt.system,
+        prompt.user,
+    )
+
+    expected = (
+        Decimal(estimate.input_tokens) * Decimal("0.10")
+        + Decimal(2000) * Decimal("0.40")
+    ) / Decimal(1000000)
+
+    assert tracker.get_monthly_cost() == expected.quantize(
+        Decimal("0.000001"),
+        rounding=ROUND_CEILING,
+    )
 
 
 def test_token_limit(provider, prompt, client):
-    client.count_tokens.return_value = {"inputTokens": 10001}
+    oversized = AnalysisPrompt(
+        system=prompt.system,
+        user="x" * 10001,
+    )
 
     with pytest.raises(QueryLimitExceededError):
-        provider.analyze(prompt)
+        provider.analyze(oversized)
 
+    client.count_tokens.assert_not_called()
     client.converse.assert_not_called()
 
 
@@ -195,3 +213,10 @@ def test_unapproved_model(tracker, client, prompt):
         provider.analyze(prompt)
 
     client.converse.assert_not_called()
+
+
+def test_no_remote_token_count(provider, prompt, client):
+    provider.analyze(prompt)
+
+    client.count_tokens.assert_not_called()
+    client.converse.assert_called_once()

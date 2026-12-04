@@ -11,12 +11,15 @@ from rich.table import Table
 from ai_log_analyzer.analyzer.engine import AnalysisEngine
 from ai_log_analyzer.config.settings import load_settings
 from ai_log_analyzer.data_processor.processor import DataProcessor
+from ai_log_analyzer.finops.cost_guard import CostGuard
 from ai_log_analyzer.finops.usage_tracker import UsageTracker
 from ai_log_analyzer.log_generator.generator import (
     LogGenerator,
     write_logs,
 )
 from ai_log_analyzer.providers.ai_mock import MockAIProvider
+from ai_log_analyzer.providers.aws_client import create_bedrock_client
+from ai_log_analyzer.providers.bedrock import BedrockAIProvider
 from ai_log_analyzer.providers.local import LocalLogProvider
 from ai_log_analyzer.query_engine.engine import QueryEngine
 from ai_log_analyzer.query_engine.models import LogQuery
@@ -142,14 +145,24 @@ def analyze(
     mode: str = "local",
     max_evidence: int = 20,
     level: str = "ALL",
+    config: Path = Path("config/settings.json"),
 ) -> None:
-    """Investigate an incident using local analysis."""
+    """Investigate an incident using local or hybrid analysis."""
 
-    settings = load_settings()
+    settings = load_settings(config)
 
-    if mode != "local" or settings.execution_mode != "local":
-        console.print("[red]Only local mode is supported.[/red]")
+    if mode not in {"local", "hybrid"}:
+        console.print("[red]Unsupported execution mode.[/red]")
+        raise typer.Exit(code=1)
 
+    if mode != settings.execution_mode:
+        console.print("[red]Execution mode does not match configuration.[/red]")
+        raise typer.Exit(code=1)
+
+    if mode == "hybrid" and (
+        not settings.bedrock.enabled or not settings.finops.allow_paid_requests
+    ):
+        console.print("[red]Paid requests are not authorized.[/red]")
         raise typer.Exit(code=1)
 
     levels = () if level.upper() == "ALL" else (level.upper(),)
@@ -168,9 +181,31 @@ def analyze(
         max_evidence=max_evidence,
     ).process(query_result)
 
+    if mode == "local":
+        provider = MockAIProvider()
+
+    elif mode == "hybrid":
+        if not settings.finops.allow_paid_requests:
+            console.print("[red]Paid requests are not authorized.[/red]")
+            raise typer.Exit(code=1)
+
+        tracker = UsageTracker()
+        guard = CostGuard(settings, tracker)
+        client = create_bedrock_client(settings)
+
+        provider = BedrockAIProvider(
+            settings=settings,
+            guard=guard,
+            client=client,
+        )
+
+    else:
+        console.print("[red]Unsupported execution mode.[/red]")
+        raise typer.Exit(code=1)
+
     engine = AnalysisEngine(
         settings=settings,
-        provider=MockAIProvider(),
+        provider=provider,
     )
 
     result = engine.analyze(

@@ -9,8 +9,8 @@ class Pricing:
     """Illustrative pricing in USD."""
 
     cloudwatch_per_gb: Decimal = Decimal("0.0057")
-    bedrock_input_per_million: Decimal = Decimal("0.069")
-    bedrock_output_per_million: Decimal = Decimal("0.276")
+    bedrock_input_per_million: Decimal = Decimal("0.10")
+    bedrock_output_per_million: Decimal = Decimal("0.40")
 
 
 class PricingEngine:

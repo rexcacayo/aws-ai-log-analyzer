@@ -60,3 +60,5 @@ crash.*.log
 *.tfstate.*
 .terraform/
 *.policy.json
+config/settings.hybrid.json
+config/settings.aws.json
