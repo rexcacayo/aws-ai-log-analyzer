@@ -119,14 +119,18 @@ def test_aws_mode_blocked(tmp_path):
     assert "Only local mode" in result.output
 
 
-def test_usage():
-    with runner.isolated_filesystem():
-        from pathlib import Path
+def test_usage(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
 
-        Path("config").mkdir()
-        Path("config/settings.json").write_text("{}")
+    config_dir = tmp_path / "config"
+    config_dir.mkdir()
 
-        result = runner.invoke(app, ["usage"])
+    config_file = config_dir / "settings.json"
+    config_file.write_text("{}", encoding="utf-8")
 
-        assert result.exit_code == 0
-        assert "Reserved spending" in result.output
+    result = runner.invoke(app, ["usage"])
+
+    assert result.exit_code == 0, result.output
+    assert "Reserved spending: $0.000000" in result.output
+    assert "Daily reservations: 0" in result.output
+    assert (tmp_path / "data/finops/usage.db").is_file()
