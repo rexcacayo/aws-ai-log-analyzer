@@ -30,11 +30,24 @@ class AnalysisEngine:
         context: AnalysisContext,
     ) -> AnalysisResult:
 
-        if not self.provider.simulated:
-            raise PermissionError("Real AI providers are not enabled in this sprint.")
+        mode = self.settings.execution_mode
 
-        if self.settings.execution_mode != "local":
-            raise PermissionError("Only local execution is currently supported.")
+        if mode == "local":
+            if not self.provider.simulated:
+                raise PermissionError("Real AI is blocked in local mode.")
+
+        elif mode == "hybrid":
+            if self.provider.simulated:
+                raise PermissionError("Hybrid mode requires a real AI provider.")
+
+            if (
+                not self.settings.bedrock.enabled
+                or not self.settings.finops.allow_paid_requests
+            ):
+                raise PermissionError("Paid AI requests are not authorized.")
+
+        else:
+            raise PermissionError("Unsupported execution mode.")
 
         started = perf_counter()
 
