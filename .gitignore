@@ -36,3 +36,10 @@ data/reports/*
 # Operating system
 .DS_Store
 Thumbs.db
+
+# Local FinOps usage database
+data/finops/
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
