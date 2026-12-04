@@ -85,13 +85,15 @@ class Settings(ConfigModel):
                     "Hybrid mode requires Bedrock enabled and CloudWatch disabled."
                 )
 
-        elif self.execution_mode == "aws":
-            if not self.bedrock.enabled or not self.cloudwatch.enabled:
-                raise ValueError("AWS mode requires Bedrock and CloudWatch.")
+        elif self.execution_mode == "aws" and (
+            not self.bedrock.enabled or not self.cloudwatch.enabled
+        ):
+            raise ValueError("AWS mode requires Bedrock and CloudWatch.")
 
-        if self.bedrock.enabled or self.cloudwatch.enabled:
-            if not self.finops.allow_paid_requests:
-                raise ValueError("Paid AWS requests are not authorized.")
+        if (
+            self.bedrock.enabled or self.cloudwatch.enabled
+        ) and not self.finops.allow_paid_requests:
+            raise ValueError("Paid AWS requests are not authorized.")
 
         if self.security.allow_production_logs:
             raise ValueError("Production logs are not supported in this MVP.")
