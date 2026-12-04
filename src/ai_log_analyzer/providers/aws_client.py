@@ -1,5 +1,7 @@
 """Restricted AWS SDK client factory."""
 
+import os
+
 import boto3
 from botocore.config import Config
 
@@ -25,6 +27,15 @@ def create_bedrock_client(settings: Settings):
     if settings.aws.region != "eu-west-1":
         raise PermissionError("Unauthorized AWS region.")
 
+    allowed_account = os.environ.get("AIOPS_ALLOWED_AWS_ACCOUNT_ID", "")
+
+    if (
+        len(allowed_account) != 12
+        or not allowed_account.isascii()
+        or not allowed_account.isdigit()
+    ):
+        raise PermissionError("Authorized AWS account is not configured.")
+
     session = boto3.Session(
         profile_name=settings.aws.profile,
         region_name=settings.aws.region,
@@ -43,6 +54,9 @@ def create_bedrock_client(settings: Settings):
         "sts",
         config=config,
     ).get_caller_identity()
+
+    if identity["Account"] != allowed_account:
+        raise PermissionError("Unauthorized AWS account.")
 
     expected_role = (
         f"arn:aws:sts::{identity['Account']}:"
