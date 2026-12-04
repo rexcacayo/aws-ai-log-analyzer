@@ -37,6 +37,29 @@ class UsageTracker:
                         CHECK(cost_micro_usd >= 0)
                 )
             """)
+            conn.execute("BEGIN IMMEDIATE")
+
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(usage)")}
+
+            additions = {
+                "status": "TEXT NOT NULL DEFAULT 'LEGACY'",
+                "reserved_micro_usd": "INTEGER",
+                "input_tokens": "INTEGER",
+                "output_tokens": "INTEGER",
+                "error_code": "TEXT",
+                "updated_at": "TEXT",
+            }
+
+            for name, definition in additions.items():
+                if name not in columns:
+                    conn.execute(f"ALTER TABLE usage ADD COLUMN {name} {definition}")
+
+            conn.execute("""
+                UPDATE usage
+                SET reserved_micro_usd = cost_micro_usd
+                WHERE reserved_micro_usd IS NULL
+            """)
+
             conn.commit()
 
     def get_monthly_cost(self) -> Decimal:
@@ -119,17 +142,141 @@ class UsageTracker:
 
             conn.execute(
                 """
-                INSERT INTO usage
-                VALUES (?, ?, ?, ?)
+                INSERT INTO usage (
+                    id,
+                    timestamp,
+                    operation,
+                    cost_micro_usd,
+                    reserved_micro_usd,
+                    status,
+                    updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, 'RESERVED', ?)
                 """,
                 (
                     reservation_id,
                     now.isoformat(),
                     operation,
                     cost,
+                    cost,
+                    now.isoformat(),
                 ),
             )
 
             conn.commit()
 
         return reservation_id
+
+    def _transition(
+        self,
+        reservation_id: str,
+        expected_status: str,
+        new_status: str,
+        error_code: str | None = None,
+    ) -> None:
+        """Atomically transition a request lifecycle state."""
+
+        with closing(sqlite3.connect(self.db_path)) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+
+            cursor = conn.execute(
+                """
+                UPDATE usage
+                SET status = ?,
+                    error_code = ?,
+                    updated_at = ?
+                WHERE id = ? AND status = ?
+                """,
+                (
+                    new_status,
+                    error_code,
+                    datetime.now(UTC).isoformat(),
+                    reservation_id,
+                    expected_status,
+                ),
+            )
+
+            if cursor.rowcount != 1:
+                raise ValueError("Invalid reservation state transition.")
+
+            conn.commit()
+
+    def mark_submitted(self, reservation_id: str) -> None:
+        self._transition(
+            reservation_id,
+            "RESERVED",
+            "SUBMITTED",
+        )
+
+    def mark_rejected(
+        self,
+        reservation_id: str,
+        error_code: str,
+    ) -> None:
+        self._transition(
+            reservation_id,
+            "SUBMITTED",
+            "REJECTED",
+            error_code,
+        )
+
+    def mark_unknown(
+        self,
+        reservation_id: str,
+        error_code: str,
+    ) -> None:
+        self._transition(
+            reservation_id,
+            "SUBMITTED",
+            "UNKNOWN",
+            error_code,
+        )
+
+    def complete(
+        self,
+        reservation_id: str,
+        actual_cost: Decimal,
+        input_tokens: int,
+        output_tokens: int,
+    ) -> None:
+        """Reconcile a request using reported token usage."""
+
+        if not actual_cost.is_finite() or actual_cost < 0:
+            raise ValueError("Invalid actual cost.")
+
+        if (
+            type(input_tokens) is not int
+            or type(output_tokens) is not int
+            or input_tokens < 0
+            or output_tokens < 0
+        ):
+            raise ValueError("Invalid token usage.")
+
+        cost = int((actual_cost * MICRO_USD).to_integral_value(rounding=ROUND_CEILING))
+
+        with closing(sqlite3.connect(self.db_path)) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+
+            cursor = conn.execute(
+                """
+                UPDATE usage
+                SET status = 'COMPLETED',
+                    cost_micro_usd = ?,
+                    input_tokens = ?,
+                    output_tokens = ?,
+                    updated_at = ?
+                WHERE id = ? AND status = 'SUBMITTED'
+                """,
+                (
+                    cost,
+                    input_tokens,
+                    output_tokens,
+                    datetime.now(UTC).isoformat(),
+                    reservation_id,
+                ),
+            )
+
+            if cursor.rowcount != 1:
+                raise ValueError("Invalid reservation state transition.")
+
+            conn.commit()

@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
+from pydantic import ValidationError
 from rich.console import Console
 from rich.table import Table
 
@@ -12,6 +13,7 @@ from ai_log_analyzer.analyzer.engine import AnalysisEngine
 from ai_log_analyzer.config.settings import load_settings
 from ai_log_analyzer.data_processor.processor import DataProcessor
 from ai_log_analyzer.finops.cost_guard import CostGuard
+from ai_log_analyzer.finops.exceptions import FinOpsError
 from ai_log_analyzer.finops.usage_tracker import UsageTracker
 from ai_log_analyzer.log_generator.generator import (
     LogGenerator,
@@ -19,7 +21,8 @@ from ai_log_analyzer.log_generator.generator import (
 )
 from ai_log_analyzer.providers.ai_mock import MockAIProvider
 from ai_log_analyzer.providers.aws_client import create_bedrock_client
-from ai_log_analyzer.providers.bedrock import BedrockAIProvider
+from ai_log_analyzer.providers.bedrock import BedrockAIProvider, BedrockResponseError
+from ai_log_analyzer.providers.exceptions import BedrockRequestError
 from ai_log_analyzer.providers.local import LocalLogProvider
 from ai_log_analyzer.query_engine.engine import QueryEngine
 from ai_log_analyzer.query_engine.models import LogQuery
@@ -208,10 +211,39 @@ def analyze(
         provider=provider,
     )
 
-    result = engine.analyze(
-        question=question,
-        context=context,
-    )
+    try:
+        result = engine.analyze(
+            question=question,
+            context=context,
+        )
+
+    except BedrockRequestError as error:
+        console.print("[red]BEDROCK REQUEST FAILED[/red]")
+        console.print(f"Error code: {error.code}", markup=False)
+        console.print(str(error), markup=False)
+        console.print(
+            f"Reservation ID: {error.reservation_id}",
+            markup=False,
+        )
+        console.print("Automatic retries: 0")
+        console.print("Budget reservation retained for safety.")
+        raise typer.Exit(code=1) from None
+
+    except FinOpsError as error:
+        console.print("[red]FINOPS REQUEST BLOCKED[/red]")
+        console.print(str(error), markup=False)
+        raise typer.Exit(code=1) from None
+
+    except ValidationError:
+        console.print("[red]AI RESPONSE VALIDATION FAILED[/red]")
+        console.print("The model returned an invalid analysis.")
+        console.print("Reported token usage has been accounted for.")
+        raise typer.Exit(code=1) from None
+
+    except BedrockResponseError as error:
+        console.print("[red]INVALID BEDROCK RESPONSE[/red]")
+        console.print(str(error), markup=False)
+        raise typer.Exit(code=1) from None
 
     ReportRenderer(console).render(
         result,

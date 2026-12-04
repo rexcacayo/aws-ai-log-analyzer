@@ -3,6 +3,8 @@
 from decimal import Decimal
 from typing import Any
 
+from botocore.exceptions import BotoCoreError, ClientError
+
 from ai_log_analyzer.analyzer.prompts import AnalysisPrompt
 from ai_log_analyzer.config.settings import Settings
 from ai_log_analyzer.finops.cost_guard import CostGuard
@@ -15,6 +17,7 @@ from ai_log_analyzer.providers.ai_base import (
     AIProvider,
     AIResponse,
 )
+from ai_log_analyzer.providers.exceptions import BedrockRequestError
 
 
 class BedrockResponseError(RuntimeError):
@@ -89,21 +92,103 @@ class BedrockAIProvider(AIProvider):
 
         max_output = self.settings.bedrock.max_output_tokens
 
-        self.guard.authorize_analysis(
+        reservation_id = self.guard.authorize_analysis(
             scanned_gb=Decimal(0),
             input_tokens=input_tokens,
             output_tokens=max_output,
             query_minutes=0,
         )
 
-        response = self.client.converse(
-            modelId=model_id,
-            system=system,
-            messages=messages,
-            inferenceConfig={
-                "maxTokens": max_output,
-                "temperature": (self.settings.bedrock.temperature),
-            },
+        tracker = self.guard.tracker
+        tracker.mark_submitted(reservation_id)
+
+        try:
+            response = self.client.converse(
+                modelId=model_id,
+                system=system,
+                messages=messages,
+                inferenceConfig={
+                    "maxTokens": max_output,
+                    "temperature": self.settings.bedrock.temperature,
+                },
+            )
+
+        except ClientError as error:
+            code = error.response["Error"]["Code"]
+
+            rejected = {
+                "AccessDeniedException",
+                "ValidationException",
+                "ThrottlingException",
+                "ResourceNotFoundException",
+            }
+
+            if code in rejected:
+                tracker.mark_rejected(reservation_id, code)
+            else:
+                tracker.mark_unknown(reservation_id, code)
+
+            message = "Bedrock request failed."
+
+            if code == "AccessDeniedException":
+                message = "Bedrock access denied. Verify account and permissions."
+
+                detail = error.response["Error"].get("Message", "").lower()
+
+                if "currently being verified" in detail:
+                    message = "AWS account verification pending."
+
+            raise BedrockRequestError(
+                code,
+                message,
+                reservation_id,
+            ) from None
+
+        except BotoCoreError as error:
+            code = type(error).__name__
+
+            tracker.mark_unknown(reservation_id, code)
+
+            raise BedrockRequestError(
+                code,
+                "AWS communication failed. Usage is uncertain.",
+                reservation_id,
+            ) from None
+
+        try:
+            usage = response["usage"]
+
+            actual_input = usage["inputTokens"]
+            actual_output = usage["outputTokens"]
+
+            if (
+                type(actual_input) is not int
+                or type(actual_output) is not int
+                or actual_input < 0
+                or actual_output < 0
+            ):
+                raise ValueError("Invalid token usage.")
+
+            actual_cost = self.guard.pricing.estimate_bedrock(
+                actual_input,
+                actual_output,
+            )
+
+        except (KeyError, TypeError, ValueError):
+            tracker.mark_unknown(
+                reservation_id,
+                "InvalidUsageMetadata",
+            )
+
+            raise BedrockResponseError(
+                "Bedrock usage could not be reconciled."
+            ) from None
+
+        tracker.complete(
+            reservation_id,
+            actual_cost,
+            actual_input,
+            actual_output,
         )
 
         if response.get("stopReason") != "end_turn":
@@ -115,8 +200,6 @@ class BedrockAIProvider(AIProvider):
 
         if not content.strip():
             raise BedrockResponseError("Bedrock returned an empty response.")
-
-        usage = response["usage"]
 
         return AIResponse(
             content=content,

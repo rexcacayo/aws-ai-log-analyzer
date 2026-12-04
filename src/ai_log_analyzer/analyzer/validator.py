@@ -8,6 +8,23 @@ class AnalysisValidationError(ValueError):
     """Invalid or inconsistent AI analysis."""
 
 
+def normalize_json_response(content: str) -> str:
+    """Remove a single enclosing Markdown JSON fence."""
+
+    content = content.strip()
+
+    lines = content.splitlines()
+
+    if (
+        len(lines) >= 3
+        and lines[0].lower() in {"```json", "```"}
+        and lines[-1] == "```"
+    ):
+        return "\n".join(lines[1:-1]).strip()
+
+    return content
+
+
 class ResponseValidator:
     """Validate structured AI responses."""
 
@@ -17,7 +34,9 @@ class ResponseValidator:
         context: AnalysisContext,
     ) -> IncidentAnalysis:
 
-        analysis = IncidentAnalysis.model_validate_json(content)
+        analysis = IncidentAnalysis.model_validate_json(
+            normalize_json_response(content)
+        )
 
         valid_ids = {event.evidence_id for event in context.evidence}
 
