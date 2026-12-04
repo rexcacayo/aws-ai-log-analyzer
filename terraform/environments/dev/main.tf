@@ -1,7 +1,10 @@
 module "iam" {
+  permissions_boundary_arn = var.runtime_boundary_arn
+
+
   source = "../../modules/iam"
 
-  role_name             = "ai-log-analyzer-dev"
+  role_name             = "ai-log-analyzer-lab-dev-runtime"
   trusted_principal_arn = var.trusted_principal_arn
   model_id              = "eu.amazon.nova-lite-v1:0"
 
@@ -12,7 +15,7 @@ module "cloudwatch" {
   count  = var.enable_cloudwatch ? 1 : 0
   source = "../../modules/cloudwatch"
 
-  log_group_name = "/aiops/dev/application"
+  log_group_name = "/ai-log-analyzer/lab/dev/application"
   retention_days = 3
 
   tags = local.common_tags

@@ -49,3 +49,14 @@ data/finops/
 *.tfplan
 .terraform.tfstate.lock.info
 crash.*.log
+*.tfvars
+
+# Private laboratory deployment files
+*.tfvars
+*.tfvars.json
+*.tfplan
+*.plan.json
+*.tfstate
+*.tfstate.*
+.terraform/
+*.policy.json

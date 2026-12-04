@@ -61,3 +61,9 @@ variable "budget_email" {
   default     = ""
   sensitive   = true
 }
+
+variable "runtime_boundary_arn" {
+  description = "ARN of the laboratory runtime permissions boundary"
+  type        = string
+}
+

@@ -16,6 +16,8 @@ data "aws_iam_policy_document" "trust" {
 }
 
 resource "aws_iam_role" "analyzer" {
+  permissions_boundary = var.permissions_boundary_arn
+
   name                 = var.role_name
   assume_role_policy   = data.aws_iam_policy_document.trust.json
   max_session_duration = 3600
@@ -59,7 +61,10 @@ data "aws_iam_policy_document" "bedrock" {
     effect  = "Allow"
     actions = ["bedrock:CountTokens"]
 
-    resources = ["*"]
+    resources = [
+      for model in data.aws_bedrock_inference_profile.selected.models :
+      model.model_arn
+    ]
   }
 }
 
