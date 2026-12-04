@@ -43,3 +43,20 @@ data/finops/
 *.db-wal
 *.db-shm
 *.db-journal
+
+# Additional Terraform security
+*.tfvars.json
+*.tfplan
+.terraform.tfstate.lock.info
+crash.*.log
+*.tfvars
+
+# Private laboratory deployment files
+*.tfvars
+*.tfvars.json
+*.tfplan
+*.plan.json
+*.tfstate
+*.tfstate.*
+.terraform/
+*.policy.json
