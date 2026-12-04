@@ -1,6 +1,7 @@
 """Representative incident evidence selection."""
 
 from collections import defaultdict, deque
+from typing import ClassVar
 
 from ai_log_analyzer.log_generator.models import LogEvent
 
@@ -8,7 +9,7 @@ from ai_log_analyzer.log_generator.models import LogEvent
 class EvidenceSelector:
     """Select representative events across incident groups."""
 
-    SEVERITY = {
+    SEVERITY: ClassVar[dict[str, int]] = {
         "CRITICAL": 0,
         "ERROR": 1,
         "WARN": 2,
