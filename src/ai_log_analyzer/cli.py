@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
+from pydantic import ValidationError
 from rich.console import Console
 from rich.table import Table
 
@@ -231,6 +232,12 @@ def analyze(
     except FinOpsError as error:
         console.print("[red]FINOPS REQUEST BLOCKED[/red]")
         console.print(str(error), markup=False)
+        raise typer.Exit(code=1) from None
+
+    except ValidationError:
+        console.print("[red]AI RESPONSE VALIDATION FAILED[/red]")
+        console.print("The model returned an invalid analysis.")
+        console.print("Reported token usage has been accounted for.")
         raise typer.Exit(code=1) from None
 
     except BedrockResponseError as error:
