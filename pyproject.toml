@@ -21,8 +21,9 @@ dependencies = [
 dev = [
     "pytest",
     "pytest-cov",
-    "ruff",
-    "mypy"
+    "ruff==0.17.6",
+    "mypy",
+    "pip-audit"
 ]
 
 [tool.setuptools.packages.find]
