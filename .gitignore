@@ -62,3 +62,8 @@ crash.*.log
 *.policy.json
 config/settings.hybrid.json
 config/settings.aws.json
+
+# Local security tooling
+.venv-security/
+coverage.xml
+security-reports/
