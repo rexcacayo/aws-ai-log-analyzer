@@ -25,3 +25,9 @@ variable "permissions_boundary_arn" {
   }
 }
 
+
+variable "cloudwatch_log_group_arn" {
+  description = "Approved laboratory CloudWatch log group ARN"
+  type        = string
+  default     = null
+}

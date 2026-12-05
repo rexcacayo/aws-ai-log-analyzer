@@ -1,6 +1,9 @@
 locals {
   prefix = "ai-log-analyzer-lab-dev"
 
+  lab_log_group_arn = "arn:aws:logs:eu-west-1:${var.aws_account_id}:log-group:/ai-log-analyzer/lab/dev/application"
+
+
   runtime_role_arn = "arn:aws:iam::${var.aws_account_id}:role/${local.prefix}-runtime"
 }
 
@@ -22,12 +25,29 @@ locals {
 data "aws_iam_policy_document" "runtime_boundary" {
 
   statement {
+    sid    = "ReadLaboratoryLogs"
+    effect = "Allow"
+    actions = [
+      "logs:StartQuery",
+      "logs:GetQueryResults"
+    ]
+
+    resources = [
+      local.lab_log_group_arn,
+      "${local.lab_log_group_arn}:*"
+    ]
+  }
+
+
+  statement {
     sid    = "DenyUnrelatedServices"
     effect = "Deny"
 
     not_actions = [
       "bedrock:InvokeModel",
       "bedrock:CountTokens",
+      "logs:StartQuery",
+      "logs:GetQueryResults",
       "sts:GetCallerIdentity"
     ]
 
@@ -103,6 +123,39 @@ resource "aws_iam_role" "deploy" {
 # Restricted deployment permissions.
 
 data "aws_iam_policy_document" "deploy_permissions" {
+
+  statement {
+    sid    = "ManageLaboratoryLogGroup"
+    effect = "Allow"
+
+    actions = [
+      "logs:CreateLogGroup",
+      "logs:PutRetentionPolicy",
+      "logs:TagResource",
+      "logs:TagLogGroup",
+      "logs:ListTagsForResource",
+      "logs:ListTagsLogGroup"
+    ]
+
+    resources = [
+      local.lab_log_group_arn,
+      "${local.lab_log_group_arn}:*"
+    ]
+  }
+
+  statement {
+    sid       = "DiscoverLogGroupsForTerraform"
+    effect    = "Allow"
+    actions   = ["logs:DescribeLogGroups"]
+    resources = ["*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestedRegion"
+      values   = ["eu-west-1"]
+    }
+  }
+
 
   statement {
     sid       = "TagLaboratoryRuntimeRole"

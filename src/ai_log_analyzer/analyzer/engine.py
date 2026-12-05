@@ -11,7 +11,7 @@ from ai_log_analyzer.providers.ai_base import AIProvider
 
 
 class AnalysisEngine:
-    """Execute and validate local AI analysis."""
+    """Execute and validate incident analysis."""
 
     def __init__(
         self,
@@ -36,9 +36,9 @@ class AnalysisEngine:
             if not self.provider.simulated:
                 raise PermissionError("Real AI is blocked in local mode.")
 
-        elif mode == "hybrid":
+        elif mode in {"hybrid", "aws"}:
             if self.provider.simulated:
-                raise PermissionError("Hybrid mode requires a real AI provider.")
+                raise PermissionError("Paid execution requires a real AI provider.")
 
             if (
                 not self.settings.bedrock.enabled

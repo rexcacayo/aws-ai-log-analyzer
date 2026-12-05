@@ -96,7 +96,7 @@ def test_analyze(tmp_path):
     assert "pool exhaustion" in result.output
 
 
-def test_aws_mode_blocked(tmp_path):
+def test_aws_mode_requires_matching_configuration(tmp_path):
     path = write_logs(
         LogGenerator().generate(),
         tmp_path / "logs.jsonl",
@@ -116,7 +116,7 @@ def test_aws_mode_blocked(tmp_path):
     )
 
     assert result.exit_code == 1
-    assert "Unsupported execution mode" in result.output
+    assert "Execution mode does not match configuration" in result.output
 
 
 def test_usage(tmp_path, monkeypatch):

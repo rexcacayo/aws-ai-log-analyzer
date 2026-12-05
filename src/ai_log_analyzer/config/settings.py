@@ -32,7 +32,7 @@ class BedrockSettings(ConfigModel):
 
 class CloudWatchSettings(ConfigModel):
     enabled: bool = False
-    log_group: str = "/aiops/dev/application"
+    log_group: str = "/ai-log-analyzer/lab/dev/application"
     retention_days: int = 3
 
     max_query_minutes: int = Field(default=30, gt=0, le=60)

@@ -11,8 +11,13 @@ from pydantic import ValidationError
 
 from ai_log_analyzer.config.settings import Settings
 from ai_log_analyzer.finops.query_guard import CloudWatchQueryGuard
+from ai_log_analyzer.finops.scan_policy import ScanPolicy
 from ai_log_analyzer.log_generator.models import LogEvent
 from ai_log_analyzer.providers.base import LogProvider
+from ai_log_analyzer.providers.cloudwatch_estimator import (
+    CloudWatchEstimator,
+    ScanEstimationError,
+)
 from ai_log_analyzer.query_engine.cloudwatch_query import (
     CloudWatchQueryBuilder,
 )
@@ -60,6 +65,11 @@ class CloudWatchLogProvider(LogProvider):
         self.poll_interval = poll_interval
         self.builder = CloudWatchQueryBuilder()
 
+        self.estimator = CloudWatchEstimator(
+            client,
+            ScanPolicy(settings),
+        )
+
     def query(self, query: LogQuery) -> QueryResult:
         started = monotonic()
 
@@ -72,6 +82,12 @@ class CloudWatchLogProvider(LogProvider):
         )
 
         query_string = self.builder.build(query)
+
+        try:
+            self.estimator.estimate(query)
+
+        except ScanEstimationError:
+            raise CloudWatchQueryError("CloudWatch scan preflight failed.") from None
 
         reservation = self.guard.authorize(end - start)
 

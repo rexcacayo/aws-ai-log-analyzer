@@ -213,3 +213,20 @@ def test_cancellation_failure(settings, tracker, client, query):
 
     assert tracker.get_daily_count() == 1
     assert tracker.get_monthly_cost() == Decimal("0.00285")
+
+
+@pytest.fixture(autouse=True)
+def mock_scan_preflight(monkeypatch):
+    """Isolate query execution from the preflight API."""
+
+    from decimal import Decimal
+
+    from ai_log_analyzer.providers.cloudwatch_estimator import (
+        CloudWatchEstimator,
+    )
+
+    monkeypatch.setattr(
+        CloudWatchEstimator,
+        "estimate",
+        lambda self, query: Decimal(1000000),
+    )

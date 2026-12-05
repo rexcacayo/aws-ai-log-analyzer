@@ -1,6 +1,5 @@
 """Amazon Bedrock AI provider."""
 
-from decimal import Decimal
 from typing import Any
 
 from botocore.exceptions import BotoCoreError, ClientError
@@ -50,7 +49,7 @@ class BedrockAIProvider(AIProvider):
 
     def _validate_access(self) -> None:
         if (
-            self.settings.execution_mode != "hybrid"
+            self.settings.execution_mode not in {"hybrid", "aws"}
             or not self.settings.bedrock.enabled
             or not self.settings.finops.allow_paid_requests
         ):
@@ -92,11 +91,9 @@ class BedrockAIProvider(AIProvider):
 
         max_output = self.settings.bedrock.max_output_tokens
 
-        reservation_id = self.guard.authorize_analysis(
-            scanned_gb=Decimal(0),
+        reservation_id = self.guard.authorize_inference(
             input_tokens=input_tokens,
             output_tokens=max_output,
-            query_minutes=0,
         )
 
         tracker = self.guard.tracker

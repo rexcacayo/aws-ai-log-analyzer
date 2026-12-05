@@ -45,6 +45,11 @@ class CloudWatchQueryBuilder:
 
         return "\n| ".join(commands)
 
+    def build_estimate(self, query: LogQuery) -> str:
+        """Build a non-scanning query estimation command."""
+
+        return "estimate"
+
     @staticmethod
     def time_window(
         query: LogQuery,

@@ -1,4 +1,7 @@
 module "iam" {
+
+  cloudwatch_log_group_arn = var.enable_cloudwatch ? "arn:aws:logs:${var.aws_region}:${var.aws_account_id}:log-group:/ai-log-analyzer/lab/dev/application" : null
+
   permissions_boundary_arn = var.runtime_boundary_arn
 
 

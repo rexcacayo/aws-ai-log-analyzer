@@ -129,3 +129,17 @@ def test_rounded_window_exceeds_limit():
             ),
             max_minutes=30,
         )
+
+
+def test_estimation_query():
+    builder = CloudWatchQueryBuilder()
+
+    query = LogQuery(
+        levels=("ERROR",),
+        limit=20,
+    )
+
+    result = builder.build_estimate(query)
+
+    assert result == "estimate"
+    assert result == "estimate"
