@@ -73,3 +73,30 @@ resource "aws_iam_role_policy" "bedrock" {
   role   = aws_iam_role.analyzer.id
   policy = data.aws_iam_policy_document.bedrock.json
 }
+
+data "aws_iam_policy_document" "cloudwatch" {
+  count = var.cloudwatch_log_group_arn != null ? 1 : 0
+
+  statement {
+    sid    = "QueryLaboratoryLogs"
+    effect = "Allow"
+
+    actions = [
+      "logs:StartQuery",
+      "logs:GetQueryResults"
+    ]
+
+    resources = [
+      var.cloudwatch_log_group_arn,
+      "${var.cloudwatch_log_group_arn}:*"
+    ]
+  }
+}
+
+resource "aws_iam_role_policy" "cloudwatch" {
+  count = var.cloudwatch_log_group_arn != null ? 1 : 0
+
+  name   = "approved-cloudwatch-queries"
+  role   = aws_iam_role.analyzer.id
+  policy = data.aws_iam_policy_document.cloudwatch[0].json
+}

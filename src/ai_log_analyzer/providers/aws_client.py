@@ -11,11 +11,11 @@ from ai_log_analyzer.finops.exceptions import (
 )
 
 
-def create_bedrock_client(settings: Settings):
-    """Create an explicitly authorized Bedrock client."""
+def _authorized_session(settings: Settings):
+    """Create a session with verified runtime identity."""
 
     if (
-        settings.execution_mode != "hybrid"
+        settings.execution_mode not in {"hybrid", "aws"}
         or not settings.bedrock.enabled
         or not settings.finops.allow_paid_requests
     ):
@@ -66,7 +66,38 @@ def create_bedrock_client(settings: Settings):
     if not identity["Arn"].startswith(expected_role):
         raise PermissionError("Unexpected AWS runtime identity.")
 
+    return session, config
+
+
+def create_bedrock_client(settings: Settings):
+    """Create an explicitly authorized Bedrock client."""
+
+    session, config = _authorized_session(settings)
+
     return session.client(
         "bedrock-runtime",
+        config=config,
+    )
+
+
+def create_cloudwatch_client(settings: Settings):
+    """Create an explicitly authorized CloudWatch client."""
+
+    if (
+        settings.execution_mode != "aws"
+        or not settings.cloudwatch.enabled
+        or not settings.finops.allow_paid_requests
+    ):
+        raise PaidRequestsDisabledError("CloudWatch client creation is not authorized.")
+
+    if settings.cloudwatch.log_group != "/ai-log-analyzer/lab/dev/application":
+        raise PermissionError("Unauthorized CloudWatch log group.")
+
+    session, config = _authorized_session(settings)
+
+    config = config.merge(Config(read_timeout=10))
+
+    return session.client(
+        "logs",
         config=config,
     )

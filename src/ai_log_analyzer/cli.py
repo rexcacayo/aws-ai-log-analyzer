@@ -1,10 +1,12 @@
 """AWS AI Log Analyzer command line interface."""
 
+from datetime import UTC, datetime, timedelta
 from importlib.metadata import version as package_version
 from pathlib import Path
 from typing import Annotated
 
 import typer
+from botocore.exceptions import BotoCoreError, ClientError
 from pydantic import ValidationError
 from rich.console import Console
 from rich.table import Table
@@ -14,14 +16,22 @@ from ai_log_analyzer.config.settings import load_settings
 from ai_log_analyzer.data_processor.processor import DataProcessor
 from ai_log_analyzer.finops.cost_guard import CostGuard
 from ai_log_analyzer.finops.exceptions import FinOpsError
+from ai_log_analyzer.finops.query_guard import CloudWatchQueryGuard
 from ai_log_analyzer.finops.usage_tracker import UsageTracker
 from ai_log_analyzer.log_generator.generator import (
     LogGenerator,
     write_logs,
 )
 from ai_log_analyzer.providers.ai_mock import MockAIProvider
-from ai_log_analyzer.providers.aws_client import create_bedrock_client
+from ai_log_analyzer.providers.aws_client import (
+    create_bedrock_client,
+    create_cloudwatch_client,
+)
 from ai_log_analyzer.providers.bedrock import BedrockAIProvider, BedrockResponseError
+from ai_log_analyzer.providers.cloudwatch import (
+    CloudWatchLogProvider,
+    CloudWatchQueryError,
+)
 from ai_log_analyzer.providers.exceptions import BedrockRequestError
 from ai_log_analyzer.providers.local import LocalLogProvider
 from ai_log_analyzer.query_engine.engine import QueryEngine
@@ -140,21 +150,22 @@ def query(
 
 @app.command()
 def analyze(
-    source: Annotated[
-        Path,
-        typer.Option(exists=True, dir_okay=False),
-    ],
     question: Annotated[str, typer.Option()],
+    source: Annotated[
+        Path | None,
+        typer.Option(exists=True, dir_okay=False),
+    ] = None,
     mode: str = "local",
+    minutes: int = 15,
     max_evidence: int = 20,
     level: str = "ALL",
     config: Path = Path("config/settings.json"),
 ) -> None:
-    """Investigate an incident using local or hybrid analysis."""
+    """Investigate an incident using local, hybrid or AWS analysis."""
 
     settings = load_settings(config)
 
-    if mode not in {"local", "hybrid"}:
+    if mode not in {"local", "hybrid", "aws"}:
         console.print("[red]Unsupported execution mode.[/red]")
         raise typer.Exit(code=1)
 
@@ -162,60 +173,101 @@ def analyze(
         console.print("[red]Execution mode does not match configuration.[/red]")
         raise typer.Exit(code=1)
 
-    if mode == "hybrid" and (
+    if mode in {"hybrid", "aws"} and (
         not settings.bedrock.enabled or not settings.finops.allow_paid_requests
     ):
         console.print("[red]Paid requests are not authorized.[/red]")
         raise typer.Exit(code=1)
 
-    levels = () if level.upper() == "ALL" else (level.upper(),)
-
-    query_engine = QueryEngine(LocalLogProvider(source))
-
-    query_result = query_engine.execute(
-        LogQuery(
-            levels=levels,
-            limit=settings.cloudwatch.max_query_results,
-            sort_order="desc",
-        )
-    )
-
-    context = DataProcessor(
-        max_evidence=max_evidence,
-    ).process(query_result)
-
-    if mode == "local":
-        provider = MockAIProvider()
-
-    elif mode == "hybrid":
-        if not settings.finops.allow_paid_requests:
-            console.print("[red]Paid requests are not authorized.[/red]")
-            raise typer.Exit(code=1)
-
-        tracker = UsageTracker()
-        guard = CostGuard(settings, tracker)
-        client = create_bedrock_client(settings)
-
-        provider = BedrockAIProvider(
-            settings=settings,
-            guard=guard,
-            client=client,
-        )
-
-    else:
-        console.print("[red]Unsupported execution mode.[/red]")
+    if mode == "aws" and source is not None:
+        console.print("[red]AWS mode does not accept a local source.[/red]")
         raise typer.Exit(code=1)
 
-    engine = AnalysisEngine(
-        settings=settings,
-        provider=provider,
-    )
+    if mode != "aws" and source is None:
+        console.print("[red]A local log source is required.[/red]")
+        raise typer.Exit(code=1)
+
+    if mode == "aws" and not (0 < minutes <= settings.cloudwatch.max_query_minutes):
+        console.print("[red]Invalid CloudWatch time window.[/red]")
+        raise typer.Exit(code=1)
+
+    levels = () if level.upper() == "ALL" else (level.upper(),)
 
     try:
+        if mode == "aws":
+            tracker = UsageTracker()
+            guard = CostGuard(settings, tracker)
+
+            bedrock_client = create_bedrock_client(settings)
+            cloudwatch_client = create_cloudwatch_client(settings)
+
+            log_provider = CloudWatchLogProvider(
+                settings=settings,
+                guard=CloudWatchQueryGuard(settings, tracker),
+                client=cloudwatch_client,
+            )
+
+            end_time = datetime.now(UTC).replace(microsecond=0)
+
+            log_query = LogQuery(
+                levels=levels,
+                limit=settings.cloudwatch.max_query_results,
+                sort_order="desc",
+                start_time=end_time - timedelta(minutes=minutes),
+                end_time=end_time,
+            )
+
+            provider = BedrockAIProvider(
+                settings=settings,
+                guard=guard,
+                client=bedrock_client,
+            )
+
+        else:
+            log_provider = LocalLogProvider(source)
+
+            log_query = LogQuery(
+                levels=levels,
+                limit=settings.cloudwatch.max_query_results,
+                sort_order="desc",
+            )
+
+            if mode == "local":
+                provider = MockAIProvider()
+            else:
+                tracker = UsageTracker()
+                guard = CostGuard(settings, tracker)
+
+                provider = BedrockAIProvider(
+                    settings=settings,
+                    guard=guard,
+                    client=create_bedrock_client(settings),
+                )
+
+        query_result = QueryEngine(log_provider).execute(log_query)
+
+        context = DataProcessor(
+            max_evidence=max_evidence,
+        ).process(query_result)
+
+        engine = AnalysisEngine(
+            settings=settings,
+            provider=provider,
+        )
+
         result = engine.analyze(
             question=question,
             context=context,
         )
+
+    except CloudWatchQueryError:
+        console.print("[red]CLOUDWATCH QUERY FAILED[/red]")
+        console.print("Check the query lifecycle and usage ledger.")
+        raise typer.Exit(code=1) from None
+
+    except (BotoCoreError, ClientError, PermissionError):
+        console.print("[red]AWS ACCESS OR CONNECTION FAILED[/red]")
+        raise typer.Exit(code=1) from None
 
     except BedrockRequestError as error:
         console.print("[red]BEDROCK REQUEST FAILED[/red]")

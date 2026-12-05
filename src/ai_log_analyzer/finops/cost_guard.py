@@ -77,3 +77,35 @@ class CostGuard:
             monthly_budget=Decimal(str(self.settings.finops.monthly_budget_usd)),
             daily_limit=self.settings.finops.max_daily_analyses,
         )
+
+    def authorize_inference(
+        self,
+        input_tokens: int,
+        output_tokens: int,
+    ) -> str:
+        """Reserve Bedrock inference independently of log queries."""
+
+        if (
+            self.settings.execution_mode not in {"hybrid", "aws"}
+            or not self.settings.bedrock.enabled
+            or not self.settings.finops.allow_paid_requests
+        ):
+            raise PaidRequestsDisabledError("Bedrock inference is not authorized.")
+
+        if not (0 < input_tokens <= self.settings.bedrock.max_input_tokens):
+            raise QueryLimitExceededError("Invalid input token count.")
+
+        if not (0 < output_tokens <= self.settings.bedrock.max_output_tokens):
+            raise QueryLimitExceededError("Invalid output token count.")
+
+        cost = self.pricing.estimate_bedrock(
+            input_tokens,
+            output_tokens,
+        )
+
+        return self.tracker.reserve(
+            operation="bedrock_inference",
+            estimated_cost=cost,
+            monthly_budget=Decimal(str(self.settings.finops.monthly_budget_usd)),
+            daily_limit=self.settings.finops.max_daily_analyses,
+        )
