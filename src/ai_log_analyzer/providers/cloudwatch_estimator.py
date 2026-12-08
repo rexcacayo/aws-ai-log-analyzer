@@ -63,16 +63,25 @@ class CloudWatchEstimator:
         ):
             raise PermissionError("Scan estimation is not authorized.")
 
+        return self._estimate_scoped(query)
+
+    def _estimate_scoped(
+        self, query: LogQuery, *, log_selector: dict | None = None
+    ) -> Decimal:
+        """Estimate within a destination already verified by enterprise federation."""
+        settings = self.policy.settings
         start, end = self.builder.time_window(
             query,
             settings.cloudwatch.max_query_minutes,
         )
 
         query_string = self.builder.build_estimate(query)
+        if log_selector is None:
+            log_selector = {"logGroupName": settings.cloudwatch.log_group}
 
         try:
             response = self.client.start_query(
-                logGroupName=settings.cloudwatch.log_group,
+                **log_selector,
                 startTime=start,
                 endTime=end,
                 queryString=query_string,

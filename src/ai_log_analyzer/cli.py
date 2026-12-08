@@ -5,13 +5,18 @@ from importlib.metadata import version as package_version
 from pathlib import Path
 from typing import Annotated
 
+import boto3
 import typer
 from botocore.exceptions import BotoCoreError, ClientError
 from pydantic import ValidationError
 from rich.console import Console
 from rich.table import Table
 
+from ai_log_analyzer.accounts.federation import EnterpriseSessionFactory
+from ai_log_analyzer.accounts.registry import AccountRegistry
 from ai_log_analyzer.analyzer.engine import AnalysisEngine
+from ai_log_analyzer.analyzer.enterprise import EnterpriseInvestigationEngine
+from ai_log_analyzer.config.enterprise import EnterpriseConfiguration
 from ai_log_analyzer.config.settings import load_settings
 from ai_log_analyzer.data_processor.processor import DataProcessor
 from ai_log_analyzer.finops.cost_guard import CostGuard
@@ -301,6 +306,60 @@ def analyze(
         result,
         context,
     )
+
+
+@app.command("analyze-enterprise")
+def analyze_enterprise(
+    question: Annotated[str, typer.Option()],
+    registry: Annotated[Path, typer.Option(exists=True, dir_okay=False)],
+    investigation: Annotated[Path, typer.Option(exists=True, dir_okay=False)],
+    config: Annotated[Path, typer.Option(exists=True, dir_okay=False)],
+    minutes: Annotated[int, typer.Option(min=1)] = 15,
+    max_evidence: Annotated[int, typer.Option(min=1, max=200)] = 20,
+) -> None:
+    """Investigate explicitly selected AWS accounts and regions."""
+    try:
+        settings = load_settings(config)
+        configuration = EnterpriseConfiguration.from_file(investigation)
+
+        def source_sts(region: str):
+            return boto3.Session(
+                profile_name=configuration.bootstrap_profile, region_name=region
+            ).client("sts")
+
+        sessions = EnterpriseSessionFactory(
+            AccountRegistry.from_file(registry),
+            configuration.bootstrap_identity,
+            source_sts,
+            boto3.Session,
+        )
+        end = datetime.now(UTC).replace(microsecond=0)
+        query = LogQuery(
+            start_time=end - timedelta(minutes=minutes),
+            end_time=end,
+            sort_order="desc",
+            limit=settings.cloudwatch.max_query_results,
+        )
+        engine = EnterpriseInvestigationEngine(
+            settings, UsageTracker(), sessions, max_evidence=max_evidence
+        )
+        report = engine.investigate(
+            configuration.scope, query, configuration.bedrock, question
+        )
+    except (
+        OSError,
+        ValueError,
+        PermissionError,
+        FinOpsError,
+        BedrockRequestError,
+        BedrockResponseError,
+    ):
+        console.print(
+            "[red]Enterprise investigation failed. Check configuration, scope, and budget.[/red]"
+        )
+        raise typer.Exit(code=1) from None
+
+    ReportRenderer(console).render(report.result, report.context)
 
 
 @app.command()

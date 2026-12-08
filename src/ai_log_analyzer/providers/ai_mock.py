@@ -6,6 +6,7 @@ from ai_log_analyzer.analyzer.models import (
     Hypothesis,
     IncidentAnalysis,
     Recommendation,
+    TimelineObservation,
 )
 from ai_log_analyzer.analyzer.prompts import AnalysisPrompt
 from ai_log_analyzer.providers.ai_base import (
@@ -37,7 +38,9 @@ class MockAIProvider(AIProvider):
         evidence = context["evidence"]
 
         database_errors = [
-            event for event in evidence if event["error_code"] == "DB_POOL_EXHAUSTED"
+            event
+            for event in evidence
+            if event.get("error_code") == "DB_POOL_EXHAUSTED"
         ]
 
         errors = [
@@ -83,7 +86,8 @@ class MockAIProvider(AIProvider):
             )
 
         elif any(
-            event["error_code"] == "EXTERNAL_PROVIDER_UNAVAILABLE" for event in evidence
+            event.get("error_code") == "EXTERNAL_PROVIDER_UNAVAILABLE"
+            for event in evidence
         ):
             analysis = IncidentAnalysis(
                 status="incident_detected",
@@ -95,7 +99,7 @@ class MockAIProvider(AIProvider):
                     evidence_ids=tuple(
                         event["evidence_id"]
                         for event in evidence
-                        if event["error_code"] == "EXTERNAL_PROVIDER_UNAVAILABLE"
+                        if event.get("error_code") == "EXTERNAL_PROVIDER_UNAVAILABLE"
                     )[:3],
                 ),
                 affected_services=tuple(sorted({event["service"] for event in errors})),
@@ -115,7 +119,9 @@ class MockAIProvider(AIProvider):
                 ),
             )
 
-        elif any(event["error_code"] == "WORKER_POOL_EXHAUSTED" for event in evidence):
+        elif any(
+            event.get("error_code") == "WORKER_POOL_EXHAUSTED" for event in evidence
+        ):
             analysis = IncidentAnalysis(
                 status="incident_detected",
                 severity="high",
@@ -126,7 +132,7 @@ class MockAIProvider(AIProvider):
                     evidence_ids=tuple(
                         event["evidence_id"]
                         for event in evidence
-                        if event["error_code"] == "WORKER_POOL_EXHAUSTED"
+                        if event.get("error_code") == "WORKER_POOL_EXHAUSTED"
                     )[:3],
                 ),
                 affected_services=tuple(sorted({event["service"] for event in errors})),
@@ -173,6 +179,60 @@ class MockAIProvider(AIProvider):
                     "Available evidence does not establish a reliable root cause."
                 ),
                 limitations=("Additional investigation is required.",),
+            )
+
+        if analysis.root_cause:
+            references = analysis.root_cause.evidence_ids
+            recommendations = tuple(
+                item.model_copy(
+                    update={
+                        "category": "diagnostic",
+                        "confidence": "medium",
+                        "evidence_ids": references,
+                    }
+                )
+                for item in analysis.recommendations
+            )
+            if database_errors:
+                recommendations += (
+                    Recommendation(
+                        action="Review a staged correction to the connection pool limits.",
+                        category="remediation",
+                        priority="medium",
+                        confidence="medium",
+                        evidence_ids=references,
+                        risks=("An oversized pool can exhaust database connections.",),
+                        prerequisites=("Confirm database connection headroom.",),
+                        verification_steps=(
+                            "Compare connection rejection rates before and after the change.",
+                        ),
+                    ),
+                    Recommendation(
+                        action="Alert on sustained pool utilization and connection acquisition errors.",
+                        category="prevention",
+                        priority="medium",
+                        confidence="medium",
+                        evidence_ids=references,
+                    ),
+                )
+            sources = [event["source"] for event in errors if event.get("source")]
+            analysis = analysis.model_copy(
+                update={
+                    "affected_accounts": tuple(
+                        sorted({source["account_ref"] for source in sources})
+                    ),
+                    "affected_regions": tuple(
+                        sorted({source["region"] for source in sources})
+                    ),
+                    "recommendations": recommendations,
+                    "timeline": tuple(
+                        TimelineObservation(
+                            evidence_id=event["evidence_id"],
+                            observation=event["message"],
+                        )
+                        for event in errors[:5]
+                    ),
+                }
             )
 
         return AIResponse(

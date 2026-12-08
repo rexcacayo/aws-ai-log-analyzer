@@ -8,6 +8,7 @@ from ai_log_analyzer.finops.exceptions import (
     QueryLimitExceededError,
 )
 from ai_log_analyzer.finops.pricing import PricingEngine
+from ai_log_analyzer.finops.scope import UsageScope
 from ai_log_analyzer.finops.usage_tracker import UsageTracker
 
 
@@ -19,10 +20,13 @@ class CloudWatchQueryGuard:
         settings: Settings,
         tracker: UsageTracker,
         pricing: PricingEngine | None = None,
+        *,
+        scope: UsageScope | None = None,
     ):
         self.settings = settings
         self.tracker = tracker
         self.pricing = pricing or PricingEngine()
+        self.scope = scope
 
     def authorize(self, duration_seconds: int) -> str:
         settings = self.settings
@@ -46,6 +50,7 @@ class CloudWatchQueryGuard:
             estimated_cost=cost,
             monthly_budget=Decimal(str(settings.finops.monthly_budget_usd)),
             daily_limit=settings.finops.max_daily_analyses,
+            scope=self.scope,
         )
 
     def reconcile(
@@ -65,4 +70,5 @@ class CloudWatchQueryGuard:
             cost,
             input_tokens=0,
             output_tokens=0,
+            scanned_bytes=bytes_scanned,
         )

@@ -1,0 +1,13 @@
+**
+!Dockerfile
+!pyproject.toml
+!README.md
+!LICENSE
+!requirements/
+!requirements/runtime.lock
+!config/
+!config/settings.json
+!src/
+!src/**
+**/__pycache__/
+**/*.pyc

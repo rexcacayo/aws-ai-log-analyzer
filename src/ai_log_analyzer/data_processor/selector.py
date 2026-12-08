@@ -3,7 +3,7 @@
 from collections import defaultdict, deque
 from typing import ClassVar
 
-from ai_log_analyzer.log_generator.models import LogEvent
+from ai_log_analyzer.log_generator.models import LogEvent, SourcedLogEvent
 
 
 class EvidenceSelector:
@@ -33,6 +33,7 @@ class EvidenceSelector:
                 event.level,
                 event.service,
                 event.error_code or "",
+                event.source if isinstance(event, SourcedLogEvent) else None,
             )
 
             groups[key].append(event)

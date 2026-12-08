@@ -1,0 +1,55 @@
+{
+  "topology": "multi-account",
+  "accounts": [
+    {
+      "account_id": "111111111111",
+      "name": "Development",
+      "environment": "dev",
+      "enabled": false,
+      "role_name": "ai-log-analyzer-runtime",
+      "regions": [
+        {
+          "region": "eu-west-1",
+          "log_groups": [
+            "/application/dev/api"
+          ],
+          "evidence_destinations": [
+            {
+              "account_id": "111111111111",
+              "region": "eu-west-1"
+            }
+          ],
+          "bedrock_enabled": true,
+          "bedrock_model_regions": ["eu-west-1", "eu-west-3", "eu-central-1"]
+        },
+        {
+          "region": "eu-central-1",
+          "log_groups": [
+            "/application/dev/database"
+          ]
+        }
+      ]
+    },
+    {
+      "account_id": "222222222222",
+      "name": "Shared Services",
+      "environment": "shared",
+      "enabled": false,
+      "role_name": "ai-log-analyzer-runtime",
+      "regions": [
+        {
+          "region": "eu-west-1",
+          "log_groups": [
+            "/application/shared/network"
+          ],
+          "evidence_destinations": [
+            {
+              "account_id": "111111111111",
+              "region": "eu-west-1"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

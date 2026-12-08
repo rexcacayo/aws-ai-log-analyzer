@@ -1,9 +1,16 @@
 """Application configuration and validation."""
 
+from decimal import Decimal
 from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from ai_log_analyzer.config.json_document import load_json_document
+
+APPROVED_BEDROCK_REGION = "eu-west-1"
+APPROVED_BEDROCK_MODEL = "amazon.nova-lite-v1:0"
+APPROVED_BEDROCK_PROFILE = f"eu.{APPROVED_BEDROCK_MODEL}"
 
 
 class ConfigModel(BaseModel):
@@ -21,7 +28,7 @@ class AWSSettings(ConfigModel):
 
 class BedrockSettings(ConfigModel):
     enabled: bool = False
-    model_id: str = "eu.amazon.nova-lite-v1:0"
+    model_id: str = APPROVED_BEDROCK_PROFILE
 
     max_input_tokens: int = Field(default=10000, gt=0, le=50000)
 
@@ -44,6 +51,8 @@ class FinOpsSettings(ConfigModel):
     monthly_budget_usd: float = Field(default=5.0, gt=0, le=5.0)
 
     max_daily_analyses: int = Field(default=20, gt=0, le=100)
+    max_investigation_cost_usd: Decimal | None = Field(default=None, gt=0, le=5)
+    max_investigation_requests: int = Field(default=21, ge=1, le=21)
 
     max_scan_gb: float = Field(default=0.5, gt=0, le=1.0)
 
@@ -117,4 +126,4 @@ def load_settings(
     if not config_path.is_file():
         raise FileNotFoundError(f"Configuration file not found: {config_path}")
 
-    return Settings.model_validate_json(config_path.read_text(encoding="utf-8"))
+    return Settings.model_validate(load_json_document(config_path))

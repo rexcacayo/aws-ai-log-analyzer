@@ -1,0 +1,27 @@
+services:
+  backend:
+    build: .
+    environment:
+      AI_LOG_ANALYZER_WEB_MODE: demo
+      AI_LOG_ANALYZER_DATA_DIR: /app/data
+      AWS_EC2_METADATA_DISABLED: "true"
+    volumes:
+      - analyzer-data:/app/data
+    security_opt:
+      - no-new-privileges:true
+  frontend:
+    build:
+      context: .
+      dockerfile: web/Dockerfile
+      args:
+        AI_LOG_ANALYZER_API_URL: http://backend:8000
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3000:3000"
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  analyzer-data:

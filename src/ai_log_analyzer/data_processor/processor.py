@@ -12,6 +12,7 @@ from ai_log_analyzer.data_processor.sanitizer import (
 from ai_log_analyzer.data_processor.selector import (
     EvidenceSelector,
 )
+from ai_log_analyzer.log_generator.models import SourcedLogEvent
 from ai_log_analyzer.query_engine.engine import QueryEngine
 from ai_log_analyzer.query_engine.models import QueryResult
 
@@ -71,6 +72,7 @@ class DataProcessor:
             max_evidence=self.max_evidence,
         )
 
+        trace_refs: dict[str, str] = {}
         evidence = tuple(
             Evidence(
                 evidence_id=f"EV-{index:04d}",
@@ -85,6 +87,14 @@ class DataProcessor:
                 ),
                 status_code=event.status_code,
                 latency_ms=event.latency_ms,
+                source=event.source if isinstance(event, SourcedLogEvent) else None,
+                trace_ref=(
+                    trace_refs.setdefault(
+                        event.trace_id, f"trace-{len(trace_refs) + 1}"
+                    )
+                    if isinstance(event, SourcedLogEvent) and event.trace_id.strip()
+                    else None
+                ),
             )
             for index, event in enumerate(selected, start=1)
         )
@@ -97,6 +107,7 @@ class DataProcessor:
             summary=summary,
             evidence_count=len(evidence),
             evidence=evidence,
+            failed_scope_count=result.failed_scope_count,
             source_truncated=(result.total_matched > result.returned_count),
         )
 

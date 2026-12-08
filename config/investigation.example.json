@@ -1,0 +1,25 @@
+{
+  "bootstrap_profile": "example-observability",
+  "bootstrap_identity": {
+    "account_id": "333333333333",
+    "role_name": "ai-log-analyzer-bootstrap"
+  },
+  "bedrock": {
+    "account_id": "111111111111",
+    "region": "eu-west-1"
+  },
+  "scope": {
+    "targets": [
+      {
+        "account_id": "111111111111",
+        "region": "eu-west-1",
+        "log_group": "/application/dev/api"
+      },
+      {
+        "account_id": "222222222222",
+        "region": "eu-west-1",
+        "log_group": "/application/shared/network"
+      }
+    ]
+  }
+}
