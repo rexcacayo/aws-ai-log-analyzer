@@ -1,0 +1,34 @@
+{
+  "project_name": "aws-ai-log-analyzer",
+  "environment": "dev",
+  "execution_mode": "local",
+  "aws": {
+    "region": "eu-west-1",
+    "profile": "aiops-dev"
+  },
+  "bedrock": {
+    "enabled": false,
+    "model_id": "eu.amazon.nova-lite-v1:0",
+    "max_input_tokens": 10000,
+    "max_output_tokens": 2000,
+    "temperature": 0.1
+  },
+  "cloudwatch": {
+    "enabled": false,
+    "log_group": "/ai-log-analyzer/lab/dev/application",
+    "retention_days": 3,
+    "max_query_minutes": 30,
+    "max_query_results": 200
+  },
+  "finops": {
+    "monthly_budget_usd": 5.0,
+    "max_daily_analyses": 20,
+    "max_scan_gb": 0.5,
+    "allow_paid_requests": false
+  },
+  "security": {
+    "sanitize_logs": true,
+    "allow_production_logs": false,
+    "read_only": true
+  }
+}

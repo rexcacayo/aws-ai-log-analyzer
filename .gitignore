@@ -36,3 +36,51 @@ data/reports/*
 # Operating system
 .DS_Store
 Thumbs.db
+
+# Local FinOps usage database
+data/finops/
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+
+# Additional Terraform security
+*.tfvars.json
+*.tfplan
+.terraform.tfstate.lock.info
+crash.*.log
+*.tfvars
+
+# Private laboratory deployment files
+*.tfvars
+*.tfvars.json
+*.tfplan
+*.plan.json
+*.tfstate
+*.tfstate.*
+.terraform/
+*.policy.json
+config/settings.hybrid.json
+config/settings.aws.json
+
+# Local security tooling
+.venv-security/
+coverage.xml
+security-reports/
+
+# Private AWS account registry
+/config/accounts.json
+/config/investigation.json
+
+# Dashboard build output and local TypeScript metadata
+/web/.next/
+/web/node_modules/
+/web/next-env.d.ts
+/web/*.tsbuildinfo
+
+# Generated runtime data
+/data/
+
+# Local package builds and release artifacts
+/build/
+/dist/

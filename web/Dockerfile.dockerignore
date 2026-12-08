@@ -1,0 +1,9 @@
+**
+!LICENSE
+!web/
+!web/package.json
+!web/package-lock.json
+!web/next.config.mjs
+!web/tsconfig.json
+!web/app/
+!web/app/**
