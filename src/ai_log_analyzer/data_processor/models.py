@@ -4,6 +4,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict
 
+from ai_log_analyzer.log_generator.models import EventSource
 from ai_log_analyzer.query_engine.models import QuerySummary
 
 
@@ -20,6 +21,8 @@ class Evidence(BaseModel):
     error_code: str | None
     status_code: int
     latency_ms: int
+    source: EventSource | None = None
+    trace_ref: str | None = None
 
 
 class AnalysisContext(BaseModel):
@@ -39,6 +42,7 @@ class AnalysisContext(BaseModel):
     evidence: tuple[Evidence, ...]
 
     source_truncated: bool
+    failed_scope_count: int = 0
 
     def to_payload(self) -> str:
         return self.model_dump_json()

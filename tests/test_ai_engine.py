@@ -200,3 +200,20 @@ def test_mock_does_not_invent_token_usage(engine, incident_context):
 
     assert result.input_tokens is None
     assert result.output_tokens is None
+
+
+def test_analysis_reports_partial_query_coverage(engine, incident_context):
+    context = incident_context.model_copy(update={"failed_scope_count": 1})
+    result = engine.analyze("Analyze the incident", context)
+    assert any(
+        "coverage is partial" in limitation
+        for limitation in result.analysis.limitations
+    )
+
+
+def test_insufficient_evidence_rejects_root_cause(engine, incident_context):
+    result = engine.analyze("Analyze the incident", incident_context)
+    payload = result.analysis.model_dump(mode="json")
+    payload.update(status="insufficient_evidence", severity="unknown")
+    with pytest.raises(AnalysisValidationError, match="no root cause"):
+        ResponseValidator().validate(json.dumps(payload), incident_context)

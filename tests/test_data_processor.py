@@ -118,3 +118,25 @@ def test_summary_preserved(result):
     assert context.summary.error_codes["DB_POOL_EXHAUSTED"] == 100
 
     assert context.summary.error_codes["DEPENDENCY_TIMEOUT"] == 100
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "client [2001:db8::1]:443 at 12:34:56",
+            "client [[REDACTED_IP]]:443 at 12:34:56",
+        ),
+        ("peer ::ffff:192.0.2.1.", "peer [REDACTED_IP]."),
+        (
+            "url https://example:synthetic@service.test",
+            "url https://[REDACTED_CREDENTIALS]@service.test",
+        ),
+        (
+            "-----BEGIN PRIVATE KEY-----\nsynthetic content\n-----END PRIVATE KEY-----",
+            "[REDACTED_PRIVATE_KEY]",
+        ),
+    ],
+)
+def test_extended_sensitive_patterns(text, expected):
+    assert DataSanitizer().sanitize(text) == expected

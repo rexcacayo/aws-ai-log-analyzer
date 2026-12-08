@@ -5,7 +5,11 @@ from typing import Any
 from botocore.exceptions import BotoCoreError, ClientError
 
 from ai_log_analyzer.analyzer.prompts import AnalysisPrompt
-from ai_log_analyzer.config.settings import Settings
+from ai_log_analyzer.config.settings import (
+    APPROVED_BEDROCK_PROFILE,
+    APPROVED_BEDROCK_REGION,
+    Settings,
+)
 from ai_log_analyzer.finops.cost_guard import CostGuard
 from ai_log_analyzer.finops.exceptions import (
     PaidRequestsDisabledError,
@@ -47,18 +51,19 @@ class BedrockAIProvider(AIProvider):
     def simulated(self) -> bool:
         return False
 
-    def _validate_access(self) -> None:
+    @staticmethod
+    def validate_access(settings: Settings) -> None:
         if (
-            self.settings.execution_mode not in {"hybrid", "aws"}
-            or not self.settings.bedrock.enabled
-            or not self.settings.finops.allow_paid_requests
+            settings.execution_mode not in {"hybrid", "aws"}
+            or not settings.bedrock.enabled
+            or not settings.finops.allow_paid_requests
         ):
             raise PaidRequestsDisabledError("Bedrock inference is not authorized.")
 
-        if self.settings.bedrock.model_id != ("eu.amazon.nova-lite-v1:0"):
+        if settings.bedrock.model_id != APPROVED_BEDROCK_PROFILE:
             raise PermissionError("Model is not approved by the FinOps policy.")
 
-        if self.settings.aws.region != "eu-west-1":
+        if settings.aws.region != APPROVED_BEDROCK_REGION:
             raise PermissionError("Region is not approved by the FinOps policy.")
 
     def analyze(
@@ -66,7 +71,7 @@ class BedrockAIProvider(AIProvider):
         prompt: AnalysisPrompt,
     ) -> AIResponse:
 
-        self._validate_access()
+        self.validate_access(self.settings)
 
         model_id = self.settings.bedrock.model_id
 

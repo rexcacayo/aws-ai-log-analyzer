@@ -66,3 +66,15 @@ def test_unknown_configuration_rejected():
 def test_invalid_query_window():
     with pytest.raises(ValidationError):
         Settings(cloudwatch={"max_query_minutes": 120})
+
+
+def test_settings_reject_duplicate_paid_request_flags(tmp_path):
+    from ai_log_analyzer.config.settings import load_settings
+
+    config = tmp_path / "settings.json"
+    config.write_text(
+        '{"execution_mode":"hybrid","bedrock":{"enabled":true},'
+        '"finops":{"allow_paid_requests":false,"allow_paid_requests":true}}'
+    )
+    with pytest.raises(ValueError, match="Duplicate configuration field"):
+        load_settings(config)

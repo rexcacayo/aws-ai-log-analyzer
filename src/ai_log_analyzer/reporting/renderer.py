@@ -5,7 +5,7 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
-from ai_log_analyzer.analyzer.models import AnalysisResult
+from ai_log_analyzer.analyzer.models import AnalysisResult, Recommendation
 from ai_log_analyzer.data_processor.models import AnalysisContext
 
 
@@ -86,6 +86,33 @@ class ReportRenderer:
             )
         )
 
+        if context.provider == "enterprise-cloudwatch":
+            self.console.print(
+                f"Unavailable query scopes: {context.failed_scope_count}"
+            )
+
+        if any(event.source for event in context.evidence):
+            timeline = Table(
+                "Evidence",
+                "Time",
+                "Service",
+                "Account",
+                "Region",
+                "Trace",
+                title="Evidence Timeline",
+            )
+            for event in context.evidence:
+                if event.source:
+                    timeline.add_row(
+                        event.evidence_id,
+                        event.timestamp.isoformat(),
+                        Text(event.service),
+                        event.source.account_ref,
+                        event.source.region,
+                        event.trace_ref or "",
+                    )
+            self.console.print(timeline)
+
         if analysis.root_cause:
             root = analysis.root_cause
 
@@ -101,6 +128,29 @@ class ReportRenderer:
                     title="Root Cause Hypothesis",
                     border_style=severity_color,
                 )
+            )
+
+        if analysis.timeline:
+            evidence_by_id = {event.evidence_id: event for event in context.evidence}
+            observations = Table(
+                "Time", "Evidence", "Observation", title="Incident Timeline"
+            )
+            for observation in analysis.timeline:
+                evidence = evidence_by_id[observation.evidence_id]
+                observations.add_row(
+                    evidence.timestamp.isoformat(),
+                    evidence.evidence_id,
+                    Text(observation.observation),
+                )
+            self.console.print(observations)
+
+        if analysis.affected_accounts:
+            self.console.print(
+                Text("Affected accounts: " + ", ".join(analysis.affected_accounts))
+            )
+        if analysis.affected_regions:
+            self.console.print(
+                Text("Affected regions: " + ", ".join(analysis.affected_regions))
             )
 
         if analysis.affected_services:
@@ -122,7 +172,7 @@ class ReportRenderer:
             for item in analysis.recommendations:
                 recommendations.add_row(
                     item.priority.upper(),
-                    Text(item.action),
+                    self._recommendation(item),
                     "Required",
                 )
 
@@ -141,3 +191,18 @@ class ReportRenderer:
             )
 
             self.console.print("[green]AWS inference cost: $0.00[/green]")
+
+    @staticmethod
+    def _recommendation(item: Recommendation) -> Text:
+        lines = [item.action]
+        if item.category:
+            lines.append(f"Category: {item.category} | Confidence: {item.confidence}")
+        for label, values in (
+            ("Evidence", item.evidence_ids),
+            ("Risks", item.risks),
+            ("Prerequisites", item.prerequisites),
+            ("Verification", item.verification_steps),
+        ):
+            if values:
+                lines.append(f"{label}: {'; '.join(values)}")
+        return Text("\n".join(lines))

@@ -3,15 +3,20 @@
 import logging
 import sqlite3
 from decimal import Decimal, DecimalException
+from functools import partial
 from time import monotonic, sleep
 from typing import Any
 
 from botocore.exceptions import BotoCoreError, ClientError
 from pydantic import ValidationError
 
+from ai_log_analyzer.accounts.federation import EnterpriseSessionFactory
+from ai_log_analyzer.accounts.models import CloudWatchTarget
 from ai_log_analyzer.config.settings import Settings
 from ai_log_analyzer.finops.query_guard import CloudWatchQueryGuard
 from ai_log_analyzer.finops.scan_policy import ScanPolicy
+from ai_log_analyzer.finops.scope import UsageScope
+from ai_log_analyzer.finops.usage_tracker import UsageTracker
 from ai_log_analyzer.log_generator.models import LogEvent
 from ai_log_analyzer.providers.base import LogProvider
 from ai_log_analyzer.providers.cloudwatch_estimator import (
@@ -36,7 +41,7 @@ class CloudWatchQueryError(RuntimeError):
 
 
 class CloudWatchLogProvider(LogProvider):
-    """Read logs exclusively from the approved lab log group."""
+    """Run bounded CloudWatch queries against one authorized destination."""
 
     def __init__(
         self,
@@ -55,10 +60,46 @@ class CloudWatchLogProvider(LogProvider):
         if settings.aws.region != "eu-west-1":
             raise PermissionError("Region is not authorized.")
 
+        self._configure(settings, guard, client, timeout_seconds, poll_interval)
+        self._estimate = self.estimator.estimate
+
+    @classmethod
+    def for_enterprise(
+        cls,
+        settings: Settings,
+        tracker: UsageTracker,
+        sessions: EnterpriseSessionFactory,
+        target: CloudWatchTarget,
+        *,
+        usage_scope: UsageScope | None = None,
+    ):
+        """Bind query and preflight to the same federated destination."""
+        payload = settings.model_dump()
+        payload["aws"]["region"] = target.region
+        payload["cloudwatch"]["log_group"] = target.log_group
+        scoped_settings = Settings.model_validate(payload)
+        client = sessions.cloudwatch_client(scoped_settings, target)
+        provider = cls.__new__(cls)
+        provider._configure(
+            scoped_settings,
+            CloudWatchQueryGuard(scoped_settings, tracker, scope=usage_scope),
+            client,
+            timeout_seconds=30,
+            poll_interval=1.0,
+        )
+        if target.monitoring_account_id:
+            provider._log_selector = {"logGroupIdentifiers": [target.log_group_arn]}
+        provider._estimate = partial(
+            provider.estimator._estimate_scoped, log_selector=provider._log_selector
+        )
+        return provider
+
+    def _configure(self, settings, guard, client, timeout_seconds, poll_interval):
         if timeout_seconds <= 0 or poll_interval <= 0:
             raise ValueError("Invalid polling configuration.")
 
         self.settings = settings
+        self._log_selector = {"logGroupName": settings.cloudwatch.log_group}
         self.guard = guard
         self.client = client
         self.timeout_seconds = timeout_seconds
@@ -84,7 +125,7 @@ class CloudWatchLogProvider(LogProvider):
         query_string = self.builder.build(query)
 
         try:
-            self.estimator.estimate(query)
+            self._estimate(query)
 
         except ScanEstimationError:
             raise CloudWatchQueryError("CloudWatch scan preflight failed.") from None
@@ -100,7 +141,7 @@ class CloudWatchLogProvider(LogProvider):
 
         try:
             response = self.client.start_query(
-                logGroupName=LAB_LOG_GROUP,
+                **self._log_selector,
                 startTime=start,
                 endTime=end,
                 queryString=query_string,

@@ -8,6 +8,7 @@ from ai_log_analyzer.finops.exceptions import (
     QueryLimitExceededError,
 )
 from ai_log_analyzer.finops.pricing import PricingEngine
+from ai_log_analyzer.finops.scope import UsageScope
 from ai_log_analyzer.finops.usage_tracker import UsageTracker
 
 
@@ -19,10 +20,13 @@ class CostGuard:
         settings: Settings,
         tracker: UsageTracker,
         pricing: PricingEngine | None = None,
+        *,
+        scope: UsageScope | None = None,
     ):
         self.settings = settings
         self.tracker = tracker
         self.pricing = pricing or PricingEngine()
+        self.scope = scope
 
     def authorize_analysis(
         self,
@@ -76,6 +80,7 @@ class CostGuard:
             estimated_cost=estimated_cost,
             monthly_budget=Decimal(str(self.settings.finops.monthly_budget_usd)),
             daily_limit=self.settings.finops.max_daily_analyses,
+            scope=self.scope,
         )
 
     def authorize_inference(
@@ -108,4 +113,5 @@ class CostGuard:
             estimated_cost=cost,
             monthly_budget=Decimal(str(self.settings.finops.monthly_budget_usd)),
             daily_limit=self.settings.finops.max_daily_analyses,
+            scope=self.scope,
         )

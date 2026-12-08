@@ -1,8 +1,8 @@
 """Structured incident analysis models."""
 
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class AnalysisModel(BaseModel):
@@ -12,10 +12,13 @@ class AnalysisModel(BaseModel):
     )
 
 
+Confidence = Literal["low", "medium", "high"]
+
+
 class Hypothesis(AnalysisModel):
     description: str = Field(min_length=1)
 
-    confidence: Literal["low", "medium", "high"]
+    confidence: Confidence
 
     evidence_ids: tuple[str, ...] = Field(
         min_length=1,
@@ -28,6 +31,29 @@ class Recommendation(AnalysisModel):
     priority: Literal["low", "medium", "high"]
 
     requires_human_approval: Literal[True] = True
+    category: Literal["diagnostic", "remediation", "prevention"] | None = None
+    confidence: Confidence | None = None
+    evidence_ids: tuple[str, ...] = Field(default=(), max_length=20)
+    risks: tuple[str, ...] = Field(default=(), max_length=10)
+    prerequisites: tuple[str, ...] = Field(default=(), max_length=10)
+    verification_steps: tuple[str, ...] = Field(default=(), max_length=10)
+
+    @model_validator(mode="after")
+    def validate_details(self) -> Self:
+        if self.category is not None and (
+            not self.evidence_ids or self.confidence is None
+        ):
+            raise ValueError(
+                "Classified recommendations require evidence and confidence."
+            )
+        if self.category == "remediation" and not self.verification_steps:
+            raise ValueError("Remediation requires post-change verification steps.")
+        return self
+
+
+class TimelineObservation(AnalysisModel):
+    evidence_id: str = Field(min_length=1)
+    observation: str = Field(min_length=1)
 
 
 class IncidentAnalysis(AnalysisModel):
@@ -51,6 +77,9 @@ class IncidentAnalysis(AnalysisModel):
     root_cause: Hypothesis | None = None
 
     affected_services: tuple[str, ...] = ()
+    affected_accounts: tuple[str, ...] = ()
+    affected_regions: tuple[str, ...] = ()
+    timeline: tuple[TimelineObservation, ...] = Field(default=(), max_length=200)
 
     recommendations: tuple[Recommendation, ...] = ()
 

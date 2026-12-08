@@ -5,7 +5,7 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from ai_log_analyzer.log_generator.models import LogEvent
+from ai_log_analyzer.log_generator.models import LogEvent, SourcedLogEvent
 
 LogLevel = Literal[
     "DEBUG",
@@ -74,7 +74,8 @@ class QueryResult(BaseModel):
 
     execution_time_ms: float
 
-    events: list[LogEvent]
+    events: list[SourcedLogEvent | LogEvent]
+    failed_scope_count: int = Field(default=0, ge=0)
 
 
 class QuerySummary(BaseModel):

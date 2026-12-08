@@ -38,3 +38,18 @@ class LogEvent(BaseModel):
     error_code: str | None = None
 
     metadata: dict[str, str | int | float | bool] = Field(default_factory=dict)
+
+
+class EventSource(BaseModel):
+    """Trusted provenance attached by the enterprise query coordinator."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    account_ref: str
+    region: str
+
+
+class SourcedLogEvent(LogEvent):
+    """Event attributed to an authorized account and region."""
+
+    source: EventSource
