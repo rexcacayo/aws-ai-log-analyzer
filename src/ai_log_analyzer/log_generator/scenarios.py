@@ -32,7 +32,41 @@ HEALTHY_ENVIRONMENT = Scenario(
 )
 
 
+DEPENDENCY_FAILURE = Scenario(
+    scenario_id="INC-002",
+    name="External dependency failure",
+    root_cause="External payment provider unavailable",
+    affected_services=(
+        "payment-service",
+        "order-service",
+        "api-gateway",
+    ),
+)
+
+
+LATENCY_DEGRADATION = Scenario(
+    scenario_id="INC-004",
+    name="Application latency degradation",
+    root_cause="Worker thread pool saturation",
+    affected_services=(
+        "order-service",
+        "api-gateway",
+    ),
+)
+
+
+INSUFFICIENT_EVIDENCE = Scenario(
+    scenario_id="INC-009",
+    name="Insufficient diagnostic evidence",
+    root_cause="Unknown",
+    affected_services=("api-gateway",),
+)
+
+
 SCENARIOS = {
     DATABASE_FAILURE.scenario_id: DATABASE_FAILURE,
     HEALTHY_ENVIRONMENT.scenario_id: HEALTHY_ENVIRONMENT,
+    DEPENDENCY_FAILURE.scenario_id: DEPENDENCY_FAILURE,
+    LATENCY_DEGRADATION.scenario_id: LATENCY_DEGRADATION,
+    INSUFFICIENT_EVIDENCE.scenario_id: INSUFFICIENT_EVIDENCE,
 }

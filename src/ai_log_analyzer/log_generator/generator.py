@@ -5,6 +5,11 @@ import random
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from ai_log_analyzer.log_generator.handlers import (
+    apply_dependency_failure,
+    apply_insufficient_evidence,
+    apply_latency_degradation,
+)
 from ai_log_analyzer.log_generator.models import LogEvent
 from ai_log_analyzer.log_generator.scenarios import SCENARIOS
 
@@ -43,6 +48,16 @@ class LogGenerator:
         if start.utcoffset() is None:
             raise ValueError("Start time must be timezone-aware.")
 
+        scenario_handlers = {
+            "INC-001": self._apply_database_scenario,
+            "INC-008": None,
+            "INC-002": apply_dependency_failure,
+            "INC-004": apply_latency_degradation,
+            "INC-009": apply_insufficient_evidence,
+        }
+
+        scenario_handler = scenario_handlers[scenario_id]
+
         events = []
 
         for index in range(count):
@@ -60,12 +75,8 @@ class LogGenerator:
                 "metadata": {},
             }
 
-            if scenario_id == "INC-001":
-                self._apply_database_scenario(
-                    event,
-                    progress,
-                    rng,
-                )
+            if scenario_handler is not None:
+                scenario_handler(event, progress, rng)
 
             events.append(LogEvent.model_validate(event))
 
