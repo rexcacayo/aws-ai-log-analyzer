@@ -82,6 +82,70 @@ class MockAIProvider(AIProvider):
                 ),
             )
 
+        elif any(
+            event["error_code"] == "EXTERNAL_PROVIDER_UNAVAILABLE" for event in evidence
+        ):
+            analysis = IncidentAnalysis(
+                status="incident_detected",
+                severity="high",
+                summary="External payment provider failure detected.",
+                root_cause=Hypothesis(
+                    description="External payment provider unavailable.",
+                    confidence="high",
+                    evidence_ids=tuple(
+                        event["evidence_id"]
+                        for event in evidence
+                        if event["error_code"] == "EXTERNAL_PROVIDER_UNAVAILABLE"
+                    )[:3],
+                ),
+                affected_services=tuple(sorted({event["service"] for event in errors})),
+                recommendations=(
+                    Recommendation(
+                        action="Investigate external provider availability.",
+                        priority="high",
+                    ),
+                    Recommendation(
+                        action="Review dependency timeout and retry policies.",
+                        priority="medium",
+                    ),
+                ),
+                limitations=(
+                    "Deterministic mock response.",
+                    "Root cause requires independent verification.",
+                ),
+            )
+
+        elif any(event["error_code"] == "WORKER_POOL_EXHAUSTED" for event in evidence):
+            analysis = IncidentAnalysis(
+                status="incident_detected",
+                severity="high",
+                summary="Worker saturation and latency degradation detected.",
+                root_cause=Hypothesis(
+                    description="Worker thread pool saturation.",
+                    confidence="high",
+                    evidence_ids=tuple(
+                        event["evidence_id"]
+                        for event in evidence
+                        if event["error_code"] == "WORKER_POOL_EXHAUSTED"
+                    )[:3],
+                ),
+                affected_services=tuple(sorted({event["service"] for event in errors})),
+                recommendations=(
+                    Recommendation(
+                        action="Investigate worker pool utilization.",
+                        priority="high",
+                    ),
+                    Recommendation(
+                        action="Review request queues and workload capacity.",
+                        priority="medium",
+                    ),
+                ),
+                limitations=(
+                    "Deterministic mock response.",
+                    "Root cause requires independent verification.",
+                ),
+            )
+
         elif not evidence:
             analysis = IncidentAnalysis(
                 status="insufficient_evidence",
